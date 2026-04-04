@@ -45,3 +45,4 @@ Run once to scrape and sync:
 python main.py --from-web --dry-run   # preview
 python main.py --from-web            # apply
 ```
+# EYC-calendar-mirror
