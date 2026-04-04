@@ -1,4 +1,6 @@
 services:
+
+  # ---- Scraper / Sync (runs hourly, upserts events into Google Calendar) ----
   eyc-encinal-sync:
     build: .
     container_name: eyc-encinal-sync
@@ -7,5 +9,32 @@ services:
     # Bind-mount your project so token.json & logs persist to your host folder
     volumes:
       - ./:/app
+    restart: unless-stopped
+
+  # ---- Subscription Portal (web app at eyc.bjg.pub) ----
+  eyc-subscription-portal:
+    build:
+      context: ./portal
+    container_name: eyc-subscription-portal
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=America/Los_Angeles
+      # Google Calendar IDs — set in .env or override here
+      - GENERAL_CALENDAR_ID=${GENERAL_CALENDAR_ID:-}
+      - KIDS_CALENDAR_ID=${KIDS_CALENDAR_ID:-}
+      - RACES_CALENDAR_ID=${RACES_CALENDAR_ID:-}
+      - HARBOR_CALENDAR_ID=${HARBOR_CALENDAR_ID:-}
+      # Admin API key for GET /subscribers
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
+      # Paths inside the container (matched to volume mounts below)
+      - SERVICE_ACCOUNT_FILE=/app/secrets/service-account.json
+      - DB_PATH=/app/data/subscribers.db
+      - PORT=8080
+    volumes:
+      # Persist SQLite database to host
+      - ./portal/data:/app/data
+      # Mount service-account key (read-only); place key at portal/secrets/service-account.json
+      - ./portal/secrets:/app/secrets:ro
     restart: unless-stopped
 
