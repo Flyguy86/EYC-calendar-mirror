@@ -1,6 +1,11 @@
 # Ignore Google API tokens
 token.json
 
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+
 # Ignore all log files and backups
 *.log
 *.log.*
