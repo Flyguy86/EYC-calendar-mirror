@@ -1,0 +1,11 @@
+services:
+  eyc-encinal-sync:
+    build: .
+    container_name: eyc-encinal-sync
+    environment:
+      - TZ=America/Los_Angeles
+    # Bind-mount your project so token.json & logs persist to your host folder
+    volumes:
+      - ./:/app
+    restart: unless-stopped
+

@@ -1,0 +1,12 @@
+# Ignore Google API tokens
+token.json
+
+# Ignore all log files and backups
+*.log
+*.log.*
+*.bak
+# Ignore Google API credentials
+credentials.json
+
+# Ignore Synology metadata
+@eaDir/

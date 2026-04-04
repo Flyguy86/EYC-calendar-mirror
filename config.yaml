@@ -1,0 +1,64 @@
+google:
+  scopes:
+    - https://www.googleapis.com/auth/calendar
+
+calendars:
+  juniors_calendar_id: "132cb47fa949642f65399d486ec8571fd2d90a83951c8d5999b8902d0e437d83@group.calendar.google.com"
+  general_calendar_id: "89932a5de364463d3be302c48066f6a9b6527cefe65570a7463a540d8182ca44@group.calendar.google.com"
+
+gmail:
+  processed_label: "AutoCalendar/Processed"
+  query: 'in:inbox is:unread newer_than:30d'
+
+parsing:
+  timezone: "America/Los_Angeles"
+  prefer_dates_from: "future"
+  max_days_ahead: 365
+
+routing:
+  keywords:
+    - "juniors"
+  senders:
+    # (unused; routing now keys off the word "juniors")
+
+ics_precedence: true
+
+logging:
+  level: "INFO"            # DEBUG, INFO, WARNING, ERROR
+  file: "run.log"          # log filename (created next to main.py)
+  rotate_mb: 5             # if file exceeds this, rotate
+
+encinal:
+  url: "https://www.encinal.org/default.aspx?p=.NET_Calendar&noReset=yes&mtab=true&ssid=&qfilter=&startdate=&title=Calendar+of+Events&subtitle=&showfilter=&chgs=&view=l5"
+  # If you keep getting 403, set this to true:
+  use_cloudscraper: true
+  # Optional: path to a saved HTML file to parse instead of fetching online
+  input_html: ""
+  # Browser-like headers to reduce 403s\
+  follow_detail: true          # <— enable clicking into each event page
+  detail_timeout_sec: 25
+  headers:
+    User-Agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+    Accept-Language: "en-US,en;q=0.9"
+    Connection: "keep-alive"
+    Upgrade-Insecure-Requests: "1"
+    Sec-Fetch-Dest: "document"
+    Sec-Fetch-Mode: "navigate"
+    Sec-Fetch-Site: "none"
+    Sec-Fetch-User: "?1"
+    DNT: "1"
+
+jibeset:
+  url: "https://jibeset.net/nextrace.php"
+  use_cloudscraper: false         # set true if needed for anti-bot
+  headers:
+    # "User-Agent": "…"           # optional override
+  input_html: ""                  # set to a local file path to parse offline
+  follow_detail: true             # fetch and embed the detail page text
+  detail_timeout_sec: 20
+
+colors:
+  encinal_color_id: "7"   # EYC/Encinal events
+  jibeset_color_id: "11"  # JibeSet events
+  log_palette: false      # set true once to log available colorIds in run.log
