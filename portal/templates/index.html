@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Subscribe to EYC Google Calendars and stay in sync with club events, races, and harbor updates." />
+  <title>EYC Calendar Sync</title>
+  <style>
+    /* ---- Reset & Base ---- */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 16px; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f0f4f8;
+      color: #1b2a4a;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 1.5rem 1rem 3rem;
+    }
+
+    /* ---- Card ---- */
+    .card {
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 4px 24px rgba(27, 42, 74, 0.12);
+      max-width: 480px;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    /* ---- Header ---- */
+    .card-header {
+      background: #1b2a4a;
+      color: #ffffff;
+      padding: 1.75rem 1.5rem 1.5rem;
+      text-align: center;
+    }
+    .burgee {
+      font-size: 2.5rem;
+      line-height: 1;
+      margin-bottom: 0.5rem;
+      display: block;
+    }
+    .card-header h1 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      margin-bottom: 0.25rem;
+    }
+    .card-header p {
+      font-size: 0.875rem;
+      opacity: 0.8;
+      line-height: 1.4;
+    }
+
+    /* ---- Form body ---- */
+    .card-body {
+      padding: 1.5rem;
+    }
+
+    .form-group {
+      margin-bottom: 1.25rem;
+    }
+    label.field-label {
+      display: block;
+      font-weight: 600;
+      font-size: 0.9rem;
+      margin-bottom: 0.4rem;
+      color: #1b2a4a;
+    }
+
+    /* ---- Email input ---- */
+    .email-input {
+      width: 100%;
+      padding: 0.75rem 1rem;
+      border: 2px solid #d0d8e8;
+      border-radius: 8px;
+      font-size: 1rem;
+      color: #1b2a4a;
+      transition: border-color 0.2s;
+      background: #f8faff;
+    }
+    .email-input:focus {
+      outline: none;
+      border-color: #1b2a4a;
+      background: #ffffff;
+    }
+    .email-input::placeholder { color: #8fa0bb; }
+
+    /* ---- Calendar checkboxes ---- */
+    .calendars-label {
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: #1b2a4a;
+      margin-bottom: 0.6rem;
+      display: block;
+    }
+    .calendar-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      margin-bottom: 0.4rem;
+      cursor: pointer;
+      transition: background 0.15s;
+      border: 1.5px solid transparent;
+    }
+    .calendar-option:hover:not(.coming-soon) {
+      background: #eef2ff;
+      border-color: #c0cadf;
+    }
+    .calendar-option.coming-soon {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .calendar-option input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      flex-shrink: 0;
+      accent-color: #1b2a4a;
+      cursor: pointer;
+    }
+    .calendar-option.coming-soon input[type="checkbox"] {
+      cursor: default;
+    }
+    .cal-text { flex: 1; }
+    .cal-name {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #1b2a4a;
+    }
+    .cal-desc {
+      font-size: 0.78rem;
+      color: #566b8c;
+      margin-top: 1px;
+      line-height: 1.35;
+    }
+    .badge-soon {
+      display: inline-block;
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      background: #e8edf7;
+      color: #7a8fa8;
+      border-radius: 4px;
+      padding: 1px 6px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    /* ---- Submit button ---- */
+    .btn-subscribe {
+      display: block;
+      width: 100%;
+      padding: 0.9rem;
+      background: #1b2a4a;
+      color: #ffffff;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+      margin-top: 1.25rem;
+    }
+    .btn-subscribe:hover { background: #253d6e; }
+    .btn-subscribe:active { transform: scale(0.98); }
+    .btn-subscribe:disabled {
+      background: #8fa0bb;
+      cursor: not-allowed;
+    }
+
+    /* ---- Alerts ---- */
+    .alert {
+      border-radius: 8px;
+      padding: 1rem 1.1rem;
+      margin-top: 1.1rem;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert-success {
+      background: #e6f7ee;
+      border: 1.5px solid #7ec8a0;
+      color: #1a5c38;
+    }
+    .alert-error {
+      background: #fdecea;
+      border: 1.5px solid #f08080;
+      color: #7a1c1c;
+    }
+
+    /* ---- Success state ---- */
+    .success-icon { font-size: 1.6rem; margin-bottom: 0.3rem; display: block; }
+    .success-instructions {
+      margin-top: 0.75rem;
+      padding: 0.75rem 0.9rem;
+      background: #d9f0e5;
+      border-radius: 6px;
+      font-size: 0.83rem;
+      color: #1a5c38;
+    }
+    .success-instructions strong { display: block; margin-bottom: 0.2rem; }
+
+    /* ---- Footer ---- */
+    .card-footer {
+      background: #f8faff;
+      border-top: 1px solid #e8edf7;
+      padding: 0.9rem 1.5rem;
+      font-size: 0.75rem;
+      color: #7a8fa8;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<div class="card" id="app">
+
+  <!-- Header -->
+  <div class="card-header">
+    <span class="burgee" aria-hidden="true">⛵</span>
+    <h1>EYC Calendar Sync</h1>
+    <p>Encinal Yacht Club &mdash; Alameda, CA<br>
+       Subscribe to stay in sync with club events on your phone.</p>
+  </div>
+
+  <!-- Form -->
+  <div class="card-body">
+    <form id="subscribe-form" novalidate>
+
+      <!-- Email -->
+      <div class="form-group">
+        <label for="email" class="field-label">Your Email Address</label>
+        <input
+          type="email"
+          id="email"
+          name="email"
+          class="email-input"
+          placeholder="you@example.com"
+          autocomplete="email"
+          inputmode="email"
+          required
+          aria-required="true"
+        />
+      </div>
+
+      <!-- Calendar selections -->
+      <div class="form-group">
+        <span class="calendars-label">Which calendars would you like?</span>
+
+        {% for cal in calendars %}
+        <label class="calendar-option{% if not cal.available %} coming-soon{% endif %}">
+          <input
+            type="checkbox"
+            name="selections"
+            value="{{ cal.key }}"
+            {% if cal.checked and cal.available %}checked{% endif %}
+            {% if not cal.available %}disabled{% endif %}
+            aria-label="{{ cal.name }}{% if cal.description %} — {{ cal.description }}{% endif %}"
+          />
+          <div class="cal-text">
+            <div class="cal-name">
+              {{ cal.name }}
+              {% if not cal.available %}<span class="badge-soon">Coming Soon</span>{% endif %}
+            </div>
+            {% if cal.description %}<div class="cal-desc">{{ cal.description }}</div>{% endif %}
+          </div>
+        </label>
+        {% endfor %}
+      </div>
+
+      <!-- Submit -->
+      <button type="submit" class="btn-subscribe" id="submit-btn">
+        Subscribe &amp; Sync ⚓
+      </button>
+
+      <!-- Success alert -->
+      <div class="alert alert-success" id="alert-success" role="status" aria-live="polite">
+        <span class="success-icon">✅</span>
+        <strong>You're subscribed!</strong>
+        <span id="subscribed-list"></span>
+        <div class="success-instructions" id="platform-instructions">
+          <!-- filled by JS -->
+        </div>
+      </div>
+
+      <!-- Error alert -->
+      <div class="alert alert-error" id="alert-error" role="alert" aria-live="assertive">
+        <strong>Something went wrong.</strong>
+        <span id="error-message"> Please try again in a moment.</span>
+      </div>
+
+    </form>
+  </div>
+
+  <!-- Footer -->
+  <div class="card-footer">
+    Invites are sent by Google Calendar &mdash; check your inbox or spam folder.
+    Questions? Contact the <a href="mailto:office@encinal.org" style="color:#1b2a4a;">EYC office</a>.
+  </div>
+
+</div>
+
+<script>
+  (function () {
+    "use strict";
+
+    // ---- Platform detection ----
+    function getPlatformInstructions() {
+      var ua = navigator.userAgent || "";
+      var isIOS = /iphone|ipad|ipod/i.test(ua);
+      var isMac = /macintosh/i.test(ua) && !("ontouchend" in document);
+      var isAndroid = /android/i.test(ua);
+      if (isIOS) {
+        return "<strong>On iPhone / iPad:</strong> Open the <em>Google Calendar</em> app. " +
+          "To use Apple Calendar instead, go to <em>Settings → Calendar → Accounts</em> " +
+          "and make sure your Google account is added.";
+      }
+      if (isAndroid) {
+        return "<strong>On Android:</strong> It's already there! " +
+          "Open your <em>Calendar</em> app, tap the sidebar, and look for the new calendar(s).";
+      }
+      if (isMac) {
+        return "<strong>On Mac:</strong> Open <em>Google Calendar</em> in your browser or app. " +
+          "The calendar(s) will appear automatically in the sidebar.";
+      }
+      return "Open <em>Google Calendar</em> on any device — the calendar(s) will appear shortly.";
+    }
+
+    // ---- Label map ----
+    var LABELS = {
+      "general": "General",
+      "kids":    "Kid's",
+      "races":   "Races",
+      "harbor":  "Harbor"
+    };
+
+    // ---- DOM refs ----
+    var form       = document.getElementById("subscribe-form");
+    var submitBtn  = document.getElementById("submit-btn");
+    var alertOk    = document.getElementById("alert-success");
+    var alertErr   = document.getElementById("alert-error");
+    var subList    = document.getElementById("subscribed-list");
+    var errMsg     = document.getElementById("error-message");
+    var platformEl = document.getElementById("platform-instructions");
+
+    function showAlert(which, show) {
+      var el = which === "success" ? alertOk : alertErr;
+      var other = which === "success" ? alertErr : alertOk;
+      other.classList.remove("show");
+      el.classList.toggle("show", show);
+    }
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+
+      // Basic front-end validation
+      var emailEl = document.getElementById("email");
+      var email = emailEl.value.trim();
+      if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        emailEl.focus();
+        showAlert("error", true);
+        errMsg.textContent = " Please enter a valid email address.";
+        return;
+      }
+
+      var checkboxes = form.querySelectorAll('input[name="selections"]:checked:not(:disabled)');
+      if (checkboxes.length === 0) {
+        showAlert("error", true);
+        errMsg.textContent = " Please select at least one calendar.";
+        return;
+      }
+
+      var selections = Array.from(checkboxes).map(function (cb) { return cb.value; });
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Subscribing…";
+      showAlert("success", false);
+      showAlert("error", false);
+
+      fetch("/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email, selections: selections })
+      })
+      .then(function (res) {
+        if (res.status === 429) {
+          return Promise.reject(new Error("Too many requests — please wait a minute and try again."));
+        }
+        return res.json().then(function (data) {
+          if (!res.ok) {
+            return Promise.reject(new Error(data.detail || "Unexpected error."));
+          }
+          return data;
+        });
+      })
+      .then(function (data) {
+        var names = (data.subscribed || []).map(function (k) {
+          return LABELS[k] || k;
+        });
+        if (names.length) {
+          subList.textContent = " You've been added to: " + names.join(", ") + ".";
+        } else {
+          subList.textContent = " These calendars are not yet available — check back soon!";
+        }
+        platformEl.innerHTML = getPlatformInstructions();
+        showAlert("success", true);
+        submitBtn.textContent = "Subscribed ✓";
+      })
+      .catch(function (err) {
+        showAlert("error", true);
+        errMsg.textContent = " " + (err.message || "Please try again.");
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Subscribe & Sync ⚓";
+      });
+    });
+  })();
+</script>
+
+</body>
+</html>

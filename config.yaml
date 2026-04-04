@@ -5,6 +5,8 @@ google:
 calendars:
   juniors_calendar_id: "132cb47fa949642f65399d486ec8571fd2d90a83951c8d5999b8902d0e437d83@group.calendar.google.com"
   general_calendar_id: "89932a5de364463d3be302c48066f6a9b6527cefe65570a7463a540d8182ca44@group.calendar.google.com"
+  # races_calendar_id: ""     # NOT YET CREATED — add ID here once you create the calendar in Google
+  # harbor_calendar_id: ""    # NOT YET CREATED — add ID here once you create the calendar in Google
 
 gmail:
   processed_label: "AutoCalendar/Processed"

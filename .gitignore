@@ -10,3 +10,15 @@ credentials.json
 
 # Ignore Synology metadata
 @eaDir/
+
+# ---- Subscription Portal ----
+# Service account key (never commit)
+portal/secrets/*.json
+service-account.json
+
+# SQLite subscriber database
+portal/data/*.db
+
+# Local environment overrides
+.env
+portal/.env
