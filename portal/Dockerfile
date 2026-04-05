@@ -24,4 +24,5 @@ RUN mkdir -p /app/data /app/secrets
 
 EXPOSE 8080
 
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]
+# PORT env var is read at runtime; default to 8080 if not set
+CMD ["sh", "-c", "uvicorn app:app --host 0.0.0.0 --port ${PORT:-8080}"]
