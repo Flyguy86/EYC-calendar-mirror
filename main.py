@@ -196,7 +196,12 @@ def _with_backoff(callable_execute, *, what: str = "calendar api call"):
     delay = 1.0
     for attempt in range(6):  # ~1+2+4+8+16+32s
         try:
-            return callable_execute()
+            result = callable_execute()
+            if attempt > 0:
+                logging.info("[retry] %s succeeded after %d retry(ies)", what, attempt)
+            else:
+                logging.debug("[retry] %s OK (first try)", what)
+            return result
         except HttpError as e:
             status = getattr(getattr(e, "resp", None), "status", None)
             if status in RETRY_STATUSES:
@@ -714,11 +719,35 @@ def fetch_jibeset_events(*,
     return events
 
 # ---------------------------------------------------------------------------
+# Cycle counter (persists across container restarts via bind-mount)
+# ---------------------------------------------------------------------------
+_CYCLE_COUNTER_FILE = os.path.join(HERE, ".cycle_counter")
+
+def _next_cycle_number() -> int:
+    """Read, increment, and write the cycle counter file. Returns the new count."""
+    try:
+        with open(_CYCLE_COUNTER_FILE, "r", encoding="utf-8") as f:
+            cycle = int(f.read().strip())
+    except Exception:
+        cycle = 0
+    cycle += 1
+    try:
+        with open(_CYCLE_COUNTER_FILE, "w", encoding="utf-8") as f:
+            f.write(str(cycle))
+    except Exception as exc:
+        logging.debug("[main] Could not write cycle counter: %s", exc)
+    return cycle
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 def main():
     cfg = load_config()
     setup_logging(cfg)
+
+    cycle_num = _next_cycle_number()
+    run_start = time.time()
+    logging.info("[main] ===== CYCLE-START #%d =====", cycle_num)
 
     tzname = cfg.get("parsing", {}).get("timezone", "UTC")
     tzinfo = tz.gettz(tzname)
@@ -739,7 +768,9 @@ def main():
 
     logging.info("[main] Step 1A: Fetch Encinal events (detail=%s, cloudscraper=%s, offline=%s)",
                  e_follow_detail, e_use_cloud, bool(e_input_html))
+    t1a = time.time()
     all_events: List[dict] = []
+    enc_events: List[dict] = []   # pre-init so Step 2 log line is safe if fetch fails
     try:
         enc_events = encinal_fetch(
             tzname=tzname,
@@ -750,12 +781,10 @@ def main():
             follow_detail=e_follow_detail,
             detail_timeout_sec=e_detail_timeout_sec
         )
-        # Annotate source for coloring
-        for ev in enc_events:
-            ev["source_tag"] = "encinal"  # aka EYC
         all_events.extend(enc_events)
+        logging.info("[main] Step 1A complete: %.1fs — %d Encinal event(s)", time.time() - t1a, len(enc_events))
     except Exception as e:
-        logging.error("[main] Encinal fetch failed: %s", e)
+        logging.error("[main] Encinal fetch failed (%.1fs): %s", time.time() - t1a, e)
 
     # ---------------- JibeSet ----------------
     js_cfg = cfg.get("jibeset", {}) or {}
@@ -768,6 +797,8 @@ def main():
 
     logging.info("[main] Step 1B: Fetch JibeSet events (detail=%s, cloudscraper=%s, offline=%s)",
                  j_follow_detail, j_use_cloud, bool(j_input_html))
+    t1b = time.time()
+    jibe_events: List[dict] = []  # pre-init so Step 2 log line is safe if fetch fails
     try:
         jibe_events = fetch_jibeset_events(
             tzname=tzname,
@@ -779,11 +810,15 @@ def main():
             detail_timeout_sec=j_detail_timeout_sec
         )
         all_events.extend(jibe_events)
+        logging.info("[main] Step 1B complete: %.1fs — %d JibeSet event(s)", time.time() - t1b, len(jibe_events))
     except Exception as e:
-        logging.error("[main] JibeSet fetch failed: %s", e)
+        logging.error("[main] JibeSet fetch failed (%.1fs): %s", time.time() - t1b, e)
 
     # ---------------- Upsert to Calendar ----------------
-    logging.info("[main] Step 2: Upsert %d events into Google Calendar", len(all_events))
+    logging.info("[main] Step 2: Upsert %d event(s) into Google Calendar "
+                 "(encinal=%d, jibeset=%d)",
+                 len(all_events), len(enc_events), len(jibe_events))
+    t2 = time.time()
     created = updated = skipped = 0
 
     for ev in all_events:
@@ -843,21 +878,26 @@ def main():
         except HttpError as e:
             logging.error("[main] Calendar API error on %r: %s", summary, e)
 
-    logging.info("[main] Upsert complete. Created %d, Updated %d, Skipped %d.", created, updated, skipped)
+    logging.info("[main] Step 2 complete: %.1fs — Created %d, Updated %d, Skipped %d.",
+                 time.time() - t2, created, updated, skipped)
 
     # ---------------- Post-run dedupe sweep ----------------
     cal_ids = set()
     cals_cfg = cfg.get("calendars", {}) or {}
-    for key in ("general_calendar_id", "juniors_calendar_id"):
+    for key in ("general_calendar_id", "juniors_calendar_id",
+                "races_calendar_id", "harbor_calendar_id"):
         cid = cals_cfg.get(key)
         if cid:
             cal_ids.add(cid)
 
+    t3 = time.time()
     for cid in cal_ids:
         stats = dedupe_calendar(cal, cid, tzinfo, lookback_days=365, lookahead_days=365)
         logging.info("[main] Dedupe stats for %s: %s", cid, stats)
+    logging.info("[main] Step 3 (Dedupe) complete: %.1fs — %d calendar(s) scanned",
+                 time.time() - t3, len(cal_ids))
 
-    logging.info("[main] Done.")
+    logging.info("[main] ===== CYCLE-END #%d: total %.1fs =====", cycle_num, time.time() - run_start)
 
 if __name__ == "__main__":
     main()

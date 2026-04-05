@@ -165,6 +165,7 @@ def parse_encinal_html(html: str, tzname: str, base_url: str) -> List[dict]:
                 "end": end_dt,
                 "url": last_url,              # <— include URL we plan to follow
                 "detail_text": "",            # filled later if follow_detail
+                "source_tag": "encinal",
             }
             events.append(event)
             logging.info("[encinal] Event parsed: %s | %s → %s | URL=%s",
