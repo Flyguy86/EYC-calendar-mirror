@@ -848,9 +848,8 @@ def main():
     # ---------------- Post-run dedupe sweep ----------------
     cal_ids = set()
     cals_cfg = cfg.get("calendars", {}) or {}
-    for key in ("general_calendar_id", "juniors_calendar_id"):
-        cid = cals_cfg.get(key)
-        if cid:
+    for key, cid in cals_cfg.items():
+        if key.endswith("_calendar_id") and cid:
             cal_ids.add(cid)
 
     for cid in cal_ids:

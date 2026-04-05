@@ -5,25 +5,26 @@
 Calendar synchronization platform for **Encinal Yacht Club (EYC)** in Alameda, CA.
 Two major components:
 
-1. **Scraper/Sync service** (existing, containerized) — scrapes events from Encinal.org and JibeSet.net, upserts them into Google Calendar with dedup, coloring, and detail-page enrichment.
-2. **Subscription portal** (planned, not yet built) — a web app at `eyc.bjg.pub` where members enter their email and subscribe to one or more shared Google Calendars. QR codes at the club link to this page.
+1. **Scraper/Sync service** (containerized) — scrapes events from Encinal.org and JibeSet.net, upserts them into Google Calendar with dedup, coloring, and detail-page enrichment.
+2. **Subscription portal** (built, live at `eyc.bjg.pub`) — a FastAPI web app where members enter their email and subscribe to one or more shared Google Calendars. QR codes at the club link to this page.
 
 ## Architecture
 
-### Current: Scraper/Sync Service
+### Scraper/Sync Service
 - **Language**: Python 3.11
 - **Runtime**: Docker container running hourly via `entrypoint.sh` sleep loop
 - **Google API**: OAuth (user credentials via `credentials.json` + `token.json`), Calendar v3
 - **Sources**: Encinal.org (.NET CMS calendar page), JibeSet.net (race listing table)
 - **Config**: `config.yaml` — calendar IDs, logging, scraper settings, colors
-- **Deploy**: `docker compose up -d` (single service: `eyc-encinal-sync`)
+- **Deploy**: `docker compose up -d` (service: `eyc-encinal-sync`)
 
-### Planned: Subscription Portal
-- **Frontend**: Simple mobile-first HTML page served at `eyc.bjg.pub`
-- **Backend**: Node.js (Express) or Python (Flask/FastAPI) — TBD
+### Subscription Portal
+- **Frontend**: Mobile-first HTML page (Jinja2 template) served at `eyc.bjg.pub`
+- **Backend**: Python FastAPI (`portal/app.py`), served via uvicorn
 - **Auth**: Google Service Account (NOT OAuth user flow) — needs "Make changes and manage sharing" on each calendar
-- **Storage**: SQLite or flat file — tracks which emails are subscribed to which calendars
+- **Storage**: SQLite (`portal/data/subscribers.db`) — tracks which emails are subscribed to which calendars
 - **Delivery**: `calendar.acl.insert` via Google Calendar API — adds user as `reader`; Google sends the invite email automatically
+- **Deploy**: `docker compose up -d` (service: `eyc-subscription-portal`, port 8080)
 
 ## The Four Calendars
 
@@ -34,16 +35,30 @@ Two major components:
 | `races`    | Races         | Regattas, beer can races, series standings, race committee dates.        |
 | `harbor`   | Harbor        | Dock maintenance, pump-out status, work parties, harbor master alerts.   |
 
-Calendar IDs are configured in `config.yaml` under `calendars:`. **Only General exists today** — the other 3 must be created in Google Calendar and their IDs added to config as they become available.
+Calendar IDs are configured in two places:
+- **Scraper**: `config.yaml` under `calendars:` — used by `main.py`
+- **Portal**: environment variables (`GENERAL_CALENDAR_ID`, `KIDS_CALENDAR_ID`, etc.) — read by `portal/app.py`
 
-### Current calendar config
+**Both General and Kid's (Juniors) exist today.** Races and Harbor still need to be created.
+
+### Scraper calendar config (`config.yaml`)
 ```yaml
 calendars:
-  juniors_calendar_id: "..."   # maps to Kid's — EXISTS (used by scraper)
-  general_calendar_id: "..."   # maps to General — EXISTS
-  # races_calendar_id: ""      # NOT YET CREATED — placeholder
-  # harbor_calendar_id: ""     # NOT YET CREATED — placeholder
+  juniors_calendar_id: "..."   # Kid's / Junior Program — EXISTS (note: "juniors" naming is legacy)
+  general_calendar_id: "..."   # General — EXISTS
+  # races_calendar_id: ""      # NOT YET CREATED — add ID here once you create the calendar
+  # harbor_calendar_id: ""     # NOT YET CREATED — add ID here once you create the calendar
 ```
+
+### Portal calendar config (environment variables / `.env`)
+```
+GENERAL_CALENDAR_ID=...@group.calendar.google.com   # EXISTS — same as general_calendar_id above
+KIDS_CALENDAR_ID=...@group.calendar.google.com       # EXISTS — same as juniors_calendar_id above
+RACES_CALENDAR_ID=                                   # NOT YET CREATED
+HARBOR_CALENDAR_ID=                                  # NOT YET CREATED
+```
+
+> **Naming note**: The scraper uses the legacy key `juniors_calendar_id` while the portal uses `KIDS_CALENDAR_ID`. Both refer to the same Google Calendar. If you create the Races and Harbor calendars, add their IDs to both `config.yaml` and the portal `.env`.
 
 ### Creating the Missing Calendars
 When ready, the owner must:
@@ -53,7 +68,7 @@ When ready, the owner must:
 4. Add the ID to `config.yaml` under the appropriate key
 5. Share the calendar with the Service Account email (for subscription portal) with "Make changes and manage sharing" permission
 
-## Subscription Portal — Detailed Requirements
+## Subscription Portal — Implementation
 
 ### User Flow
 1. Member scans QR code (posted at the club) or navigates to `https://eyc.bjg.pub`
@@ -61,56 +76,52 @@ When ready, the owner must:
    - **Email input field** (required, validated)
    - **Checkboxes** for each calendar:
      - [x] General (Weekly Flyer, Social Events) — checked by default
-     - [ ] Kid's (Junior Program & Camps)
-     - [ ] Races (Regattas & Racing Schedule)
-     - [ ] Harbor (Maintenance & Dock Alerts)
+     - [ ] Kid's (Junior Program & Camps) — available
+     - [ ] Races (Regattas & Racing Schedule) — shows "Coming Soon" until `RACES_CALENDAR_ID` is set
+     - [ ] Harbor (Maintenance & Dock Alerts) — shows "Coming Soon" until `HARBOR_CALENDAR_ID` is set
    - **"Subscribe & Sync"** button
 3. Backend receives `{ email, selections: ['general', 'races', ...] }`
-4. For each selected calendar, calls `calendar.acl.insert` with `role: 'reader'` and `scope: { type: 'user', value: email }`
-5. Saves email + selections + timestamp to local database
+4. For each selected calendar with a configured ID, calls `calendar.acl.insert` with `role: 'reader'`
+5. Saves email + selections + timestamp to local SQLite database (only for successfully subscribed calendars)
 6. Shows success message with platform-specific help:
    - **Android**: "It's already there! Open your Calendar app and check the sidebar."
    - **iPhone**: "Open Google Calendar app, or sync your Google account in Settings > Calendar > Accounts."
 
-### Backend Logic (Node.js example — adapt for Python if preferred)
-```javascript
-const CALENDAR_MAP = {
-  general: 'eyc_general_id@group.calendar.google.com',
-  kids:    'eyc_kids_id@group.calendar.google.com',
-  races:   'eyc_races_id@group.calendar.google.com',
-  harbor:  'eyc_harbor_id@group.calendar.google.com'
-};
+### Backend (`portal/app.py` — FastAPI)
 
-app.post('/subscribe', async (req, res) => {
-  const { email, selections } = req.body;
-  for (const key of selections) {
-    await calendar.acl.insert({
-      calendarId: CALENDAR_MAP[key],
-      requestBody: {
-        role: 'reader',
-        scope: { type: 'user', value: email },
-      },
-    });
-  }
-  saveSubscriber(email, selections);
-  res.send("Success!");
-});
+```python
+CALENDAR_MAP = {
+    "general": os.environ.get("GENERAL_CALENDAR_ID", ""),
+    "kids":    os.environ.get("KIDS_CALENDAR_ID", ""),
+    "races":   os.environ.get("RACES_CALENDAR_ID", ""),
+    "harbor":  os.environ.get("HARBOR_CALENDAR_ID", ""),
+}
+
+@app.post("/subscribe")
+@limiter.limit("10/minute")
+async def subscribe(request: Request, body: SubscribeRequest) -> JSONResponse:
+    active = [k for k in body.selections if CALENDAR_MAP.get(k)]
+    # ... calls calendar_acl_insert for each active calendar ...
+    # ... then upserts subscriber row to SQLite ...
 ```
+
 
 ### Subscriber Database Schema
-```
-email           TEXT PRIMARY KEY
-general_sub     BOOLEAN
-kids_sub        BOOLEAN
-races_sub       BOOLEAN
-harbor_sub      BOOLEAN
-subscribed_at   TIMESTAMP
-last_updated    TIMESTAMP
+```sql
+CREATE TABLE subscribers (
+    email         TEXT PRIMARY KEY,
+    general_sub   BOOLEAN DEFAULT FALSE,
+    kids_sub      BOOLEAN DEFAULT FALSE,
+    races_sub     BOOLEAN DEFAULT FALSE,
+    harbor_sub    BOOLEAN DEFAULT FALSE,
+    subscribed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_updated  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
 ### Google Service Account Setup (for subscription portal)
 1. Google Cloud Console → create project → enable Calendar API
-2. Create **Service Account** → download `credentials.json` (service account key, NOT OAuth client)
+2. Create **Service Account** → download JSON key → save as `portal/secrets/service-account.json` (gitignored)
 3. Copy the service account email (e.g., `calendar-sub@project.iam.gserviceaccount.com`)
 4. In Google Calendar web UI → share each of the 4 calendars with that service account email → grant **"Make changes and manage sharing"** permission
 5. The service account can then call `acl.insert` without user-interactive OAuth
@@ -127,7 +138,7 @@ Google limits calendar sharing invites to ~100–200/day per standard Gmail acco
 ### Upsert Logic
 - **Duplicate detection**: Match by summary (case-insensitive) + start/end within ±5 minutes, searched in a ±15-minute window. Two-pass: first with query filter, then fallback scan.
 - **Diff & patch**: If existing event found but content differs (summary, location, description, times, source URL, color), it's patched in-place.
-- **Post-run dedupe sweep**: Scans ±365 days, groups identical events, keeps the "best" copy (has source URL, longest description), deletes extras.
+- **Post-run dedupe sweep**: Scans ±365 days for all configured calendar IDs, groups identical events, keeps the "best" copy (has source URL, longest description), deletes extras.
 
 ### Color Coding
 Configured in `config.yaml` under `colors:`:
@@ -143,6 +154,8 @@ All Google Calendar API calls are wrapped in `_with_backoff()` — exponential b
 
 ## File Map
 
+### Scraper / Sync service
+
 | File                 | Purpose                                                       |
 |----------------------|---------------------------------------------------------------|
 | `main.py`            | Entry point. Config loading, OAuth, JibeSet scraper, calendar upsert, dedupe sweep. |
@@ -151,21 +164,34 @@ All Google Calendar API calls are wrapped in `_with_backoff()` — exponential b
 | `credentials.json`   | Google OAuth client secret (gitignored). |
 | `token.json`         | Cached OAuth token (gitignored, auto-generated). |
 | `entrypoint.sh`      | Docker CMD. Runs `main.py` in a loop every 3600s. |
-| `Dockerfile`         | Python 3.11-slim, installs deps, copies app. |
-| `docker-compose.yml` | Single service `eyc-encinal-sync`, bind-mounts `./` to `/app`. |
-| `requirements.txt`   | Python deps: google-api, dateutil, bs4, cloudscraper, etc. |
+| `Dockerfile`         | Python 3.11-slim, installs deps, copies scraper app. |
+| `docker-compose.yml` | Two services: `eyc-encinal-sync` (scraper) + `eyc-subscription-portal` (portal). |
+| `requirements.txt`   | Scraper Python deps: google-api, dateutil, bs4, cloudscraper, etc. |
+
+### Subscription portal (`portal/`)
+
+| File                          | Purpose                                                         |
+|-------------------------------|-----------------------------------------------------------------|
+| `portal/app.py`               | FastAPI app. Routes: `GET /`, `POST /subscribe`, `GET /subscribers`, `GET /health`. |
+| `portal/templates/index.html` | Jinja2 template. Mobile-first subscription form with 4 calendar checkboxes. |
+| `portal/requirements.txt`     | Portal Python deps: fastapi, uvicorn, slowapi, email-validator, google-api, etc. |
+| `portal/Dockerfile`           | Python 3.11-slim, runs uvicorn on port `$PORT` (default 8080). |
+| `portal/.env.example`         | Template for environment variables (calendar IDs, service account path, admin key). |
+| `portal/data/`                | Directory for `subscribers.db` SQLite file (gitignored). |
+| `portal/secrets/`             | Directory for `service-account.json` key file (gitignored). |
 
 ## Security Rules
-- **NEVER commit** `credentials.json` or `token.json` — both are gitignored
-- Service account keys for the subscription portal must also be gitignored
-- Validate email input server-side before passing to Google API
-- Rate-limit the `/subscribe` endpoint to prevent abuse (e.g., 10 requests/minute per IP)
+- **NEVER commit** `credentials.json` or `token.json` (scraper OAuth) — both are gitignored
+- **NEVER commit** `portal/secrets/service-account.json` — gitignored
+- Validate email input server-side before passing to Google API (portal uses `email-validator` + pydantic)
+- Rate-limit the `/subscribe` endpoint — implemented via `slowapi` at 10 requests/minute per IP
 
 ## Timezone
-Everything runs in `America/Los_Angeles`. Configured in `config.yaml` under `parsing.timezone` and as `TZ` env var in Docker.
+Everything runs in `America/Los_Angeles`. Configured in `config.yaml` under `parsing.timezone` and as `TZ` env var in both Docker containers.
 
 ## Development Notes
-- The scraper currently uses **OAuth user credentials** (interactive login flow). For the subscription portal, use a **Service Account** instead — no browser flow needed.
+- The scraper uses **OAuth user credentials** (interactive login flow). The subscription portal uses a **Service Account** — no browser flow needed.
 - `cloudscraper` is optional but recommended for Encinal.org (their server returns 403 to plain `requests`). Set `use_cloudscraper: true` in config.
-- The container bind-mounts the project folder so `token.json`, `run.log`, and other state persist to the host filesystem.
+- The scraper container bind-mounts the project folder so `token.json`, `run.log`, and other state persist to the host filesystem.
 - When adding new event sources, follow the existing pattern: return a list of dicts with keys `summary`, `description`, `location`, `start`, `end`, `url`, `detail_text`, `source_tag`.
+- To start/stop either service independently: `docker compose up -d eyc-encinal-sync` or `docker compose up -d eyc-subscription-portal`.
