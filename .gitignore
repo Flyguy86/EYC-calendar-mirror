@@ -13,6 +13,9 @@ __pycache__/
 # Ignore Google API credentials
 credentials.json
 
+# Runtime state (cycle counter, etc.)
+.cycle_counter
+
 # Ignore Synology metadata
 @eaDir/
 
